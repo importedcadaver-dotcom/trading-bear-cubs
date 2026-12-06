@@ -9,6 +9,7 @@ const dayStyle=document.createElement('style');
 dayStyle.textContent=`
  #cubChoices{position:absolute;z-index:20;transform:translate(-50%,-100%);display:flex;gap:4px}
  #cubChoices[hidden]{display:none}
+ #cubChoices:before{content:attr(data-name);position:absolute;bottom:100%;left:0;right:0;text-align:center;background:#254b3d;color:#fff1c9;border:1px solid #e1c58a;font:700 13px Georgia,serif;padding:3px}
  #cubChoices button{background:#fff1c9;border:2px solid #654a35;color:#3f3426;padding:6px 12px;box-shadow:2px 3px #493627;font: bold 15px Georgia,serif}
  #modalBackdrop.woodland-talk{align-items:end;background:#150e0824;padding:0 12px 24px}
  #modalBackdrop.woodland-talk #modal{background:#fff1cc;border:4px double #805630;max-width:480px;max-height:68vh;overflow:auto;font:17px Georgia,serif;box-shadow:5px 6px #3d2a20}
@@ -40,6 +41,7 @@ function showCubChoices(id){
  }
  clearCubChoices();
  choiceCub=id;
+ cubChoices.dataset.name=n.name;cubChoices.dataset.cub=id;
  positionCubChoices();
 }
 function positionCubChoices(){

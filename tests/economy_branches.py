@@ -80,6 +80,16 @@ def seeded_transactions(page,url):
     assert not page.locator('#modalBackdrop').evaluate("el=>el.classList.contains('open')")
     expect(page.locator('#toast')).to_contain_text('canceled')
     print('PASS seeded: rapid retarget opens only Pebble; Escape cancels a new approach',flush=True)
+    crowd=deepcopy(base);crowd.update(location='post',playerPos=[315,373])
+    for name,x in [('fern',220),('waffle',221)]:
+        cub(crowd,name).update(location='post',worldPos=[x,373],worldTarget=[x,373],travelPlan=None,meetPlan=None,physicalIntent=None)
+    assert page.evaluate('(s)=>LittleTradingPost.importSave(s)',crowd)
+    page.wait_for_function("()=>{const n=LittleTradingPost.getState().npcs;const a=n.find(n=>n.id==='fern').worldPos,b=n.find(n=>n.id==='waffle').worldPos;return Math.hypot(a[0]-b[0],a[1]-b[1])>40;}")
+    week.meet_customer(page,'waffle')
+    expect(page.locator('#modalTitle')).to_contain_text('Waffle')
+    page.screenshot(path=OUT/'crowded-save-separated.png')
+    page.get_by_role('button',name='SAY GOODBYE',exact=True).click()
+    print('PASS seeded: old one-pixel arrival crowd separates visibly and Waffle is selectable',flush=True)
     # A phone-width request is reachable and stays inside the viewport.
     page.set_viewport_size({'width':390,'height':844})
     edge=deepcopy(base);edge['playerPos']=[650,350]

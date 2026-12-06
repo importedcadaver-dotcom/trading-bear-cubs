@@ -36,8 +36,17 @@ def meet_customer(page,name):
         if state(page)['location']!=n['location']:travel(page,n['location'])
         n=cub(state(page),name)
         if not n.get('travelPlan') and n['location']==state(page)['location']:
-            click_cub(page,name)
-            return
+            for attempt in range(5):
+                n=cub(state(page),name)
+                click_world(page,*n['worldPos'])
+                expect(page.locator('#cubChoices')).to_be_visible(timeout=15000)
+                if page.locator('#cubChoices').get_attribute('data-cub')!=name:
+                    continue
+                page.locator('#cubChoices').get_by_role('button',name='Talk',exact=True).click()
+                page.locator('#continueCubDialogue').click()
+                expect(page.locator('#modalTitle')).to_contain_text(n['name'])
+                return
+            raise AssertionError('Could not target '+name+' among nearby cubs')
     raise AssertionError('Could not catch up with '+name)
 
 def deliver(page,name):
