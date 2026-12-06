@@ -212,6 +212,7 @@ function v53NpcFrame(dT){
  for(const n of busy)n.activity='walk';
  advanceScheduledActors(dT);
  advanceIdleActors(dT);
+ state.npcs.forEach(updateEconomyCub);
  busy.forEach((n,i)=>{if(n.meetPlan)n.activity=previous[i];});
 };
 

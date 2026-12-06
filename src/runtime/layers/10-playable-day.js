@@ -11,7 +11,7 @@ dayStyle.textContent=`
  #cubChoices[hidden]{display:none}
  #cubChoices button{background:#fff1c9;border:2px solid #654a35;color:#3f3426;padding:6px 12px;box-shadow:2px 3px #493627;font: bold 15px Georgia,serif}
  #modalBackdrop.woodland-talk{align-items:end;background:#150e0824;padding:0 12px 24px}
- #modalBackdrop.woodland-talk #modal{background:#fff1cc;border:4px double #805630;max-width:650px;font:17px Georgia,serif;box-shadow:5px 6px #3d2a20}
+ #modalBackdrop.woodland-talk #modal{background:#fff1cc;border:4px double #805630;max-width:480px;max-height:68vh;overflow:auto;font:17px Georgia,serif;box-shadow:5px 6px #3d2a20}
  #modalBackdrop.woodland-talk #modalTitle{font-family:Georgia,serif;color:#573921}
  #modalBackdrop.woodland-talk .v4OptionStack{display:flex;flex-wrap:wrap;gap:6px}
  body.woodland-barter #tab-trade{background:#f4e7c4;border:2px solid #816242;padding:10px}
@@ -24,6 +24,7 @@ dayStyle.textContent=`
  #toast{top:auto;bottom:15px;border:1px solid #e1c58a;background:#223f35;font:15px Georgia,serif}
  body:has(#modalBackdrop.woodland-talk.open) #toast{bottom:auto;top:12px;max-width:min(340px,85vw)}
  #modalBackdrop.woodland-talk .v4OptionStack[hidden]{display:none}
+ @media(max-width:760px){#modalBackdrop.woodland-talk #modal{max-height:42vh;width:100%;font-size:15px}#modalBackdrop.woodland-talk #modalTitle{font-size:21px}}
 `;
 document.head.append(dayStyle);
 
@@ -176,7 +177,9 @@ const dayMamaConversation=v5MamaConversation;
 v5MamaConversation=function(){
  dayMamaConversation();
  if(!$('modalBackdrop').classList.contains('open'))return;
+ addEconomyMamaConversation();
  $('modalBackdrop').classList.add('woodland-talk');
+ placeWoodlandDialogue({worldPos:[563,242]});
  const adventure=state.dayAdventure;
  if(adventure?.day===state.day-1&&adventure.told==='mama'){
   const recall=document.createElement('button');
@@ -196,8 +199,10 @@ v5MamaConversation=function(){
 v5OpenConversation=function(n){
  dayOpenConversation(n);
  if(!$('modalBackdrop').classList.contains('open'))return;
+ addEconomyConversation(n);
  dialogueBubble=null;
  $('modalBackdrop').classList.add('woodland-talk');
+ placeWoodlandDialogue(n);
  document.querySelector('#modalBody .v5DealReason p')?.remove();
  if(n.mood==='UNWELL'&&n.lastUseDay===state.day){
   const words=$('modalBody').querySelector('.v5DealReason p');
@@ -435,6 +440,7 @@ function drawScene(){
  drawAmenityActivity();
  drawPhysicalEncounters();
  drawDayInteractions();
+ drawEconomyProjects();
 }
 
 function render(){
@@ -445,6 +451,7 @@ function render(){
  renderNearbyHelp();
  renderNeeds();
  renderSceneAccessibility();
+ renderEconomy();
 }
 
 $('v3Dev').onclick=()=>showDev();

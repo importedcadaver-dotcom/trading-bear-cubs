@@ -177,7 +177,7 @@ function entry(n){
  if(policy==='free'||(policy==='friends'&&(n.rel>=2||n.sibling===state.chosen))){state.passes[n.id]=state.day;return true;}
  if(policy==='friends'){state.denials++;n.rel=clamp(n.rel-1,-6,10);log(`${n.name} can't use your stalls: friends-only policy. ${n.name} went elsewhere.`);return false;}
  const choices=policy==='berry'?['berry','acorn']:['shell','button','stone','feather','ribbon'];
- const id=choices.find(id=>quantity(n.inv,id)>0);
+ const id=choices.find(id=>quantity(n.inv,id)>0&&!n.reservedInv?.[id]);
  if(!id||count(state.inv)>=capacity()){
    state.denials++; if(rng()<.3)n.rel=clamp(n.rel-1,-6,10);
    log(`${n.name} couldn't pay your ${policy==='berry'?'snack fee':'treasure fee'} and went to trade by the trail.`);return false;
@@ -208,10 +208,16 @@ function progressPhase(){
  state.phaseActs=0;
  if(state.phase<3){state.phase++;const n=phaseNames[state.phase];log(`${n[0]+n.slice(1).toLowerCase()} arrives. Cub schedules and opportunities change.`);
    if(state.phase===3)checkMother();}
- else bedtime();
+ else{
+   // The current game ends a day at the nest. Nighttime care must not silently
+   // roll into morning and then let the player's Sleep advance another day.
+   if(state.location!=='den')v5Sleep();
+   else notify('It is bedtime. Finish caring for yourself, then curl up in your nest.');
+ }
 }
 function bedtime(){
  state.nights++;state.day++;state.phase=0;state.phaseActs=0;state.foraged=0;state.gossip=0;state.visits++;
+ advanceHouseholds();
  const rain=state.weather==='rainy';
  for(const id of Object.keys(state.pool))state.pool[id]=Math.min({grove:9,stream:7,logs:8,trail:4}[id],state.pool[id]+(rain?2:1)+(rng()<.35?1:0)+(id==='stream'&&state.upgrades.includes('bridge')?1:0));
  state.zoneTrips={grove:0,stream:0,logs:0,trail:0};state.passes={};state.dailyDeals={};state.troughDrinks=0;
@@ -287,7 +293,7 @@ itemVal=function(n,id){
  if(state.event==='Toy parade'&&['mouse','fish','ball'].includes(id))v+=3;
  if(state.event==='Rain clouds'&&['stick','ribbon','wood'].includes(id))v+=3;
  if(state.event==='Blue moon'&&['stone','feather','quartz'].includes(id))v+=3;
- return Math.max(1,v);
+ return Math.max(1,v+SharedWoodlandEconomy.demandBonus(state,n,id));
 };
 // The player must own rights to their own stall; solo trades are possible, but at the clearing fee applies to visitors.
 function settlePostBarter(){

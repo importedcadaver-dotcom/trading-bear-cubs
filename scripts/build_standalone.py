@@ -12,6 +12,7 @@ from difflib import unified_diff
 ROOT=Path(__file__).resolve().parents[1]
 TEMPLATE=ROOT/"src/runtime/standalone-template.html"
 MODULES=[
+    ("woodland-economy", "SharedWoodlandEconomy", ("householdPlans","ensureEconomy","marketPrice","demandBonus","requestQuote","settleRequest","purchaseQuote","settlePurchase","advanceEconomy","harvestForCub")),
     ("barter-rules", "SharedBarterRules", ("normalizedGoods","isNullBarter","transferDelta","canPay","applyDelta")),
     ("inventory-rules", "SharedInventoryRules", ("count","quantity","add","canPay","spend","exchange")),
     ("collision-rules", "SharedCollisionRules", ("isBlocked",)),
@@ -28,6 +29,7 @@ PARTS=[
     "07-actor-travel.js",
     "09-physical-encounters.js",
     "08-mobile-and-saves.js",
+    "../woodland-economy.js",
     "10-playable-day.js",
 ]
 MARKER="<!--LTP_GAME_BUNDLE-->"
@@ -35,6 +37,7 @@ AUTHORITATIVE_ENTRIES=(
     "drawScene","render","negotiate","itemAction","fresh","load",
     "npcWorldAction","npcTrade","bumpSocial","tick","newDay","notify",
     "capacity","travel","openBackpack","openModal","closeModal","v53NpcFrame",
+    "v5ShowNotice","showEconomyPlans","showEconomyRequest","gatherEconomySupply","advanceHouseholds",
 )
 RETIRED_MOUNTS=("v4TopTools","v4Subbar","travelNav","bagGrid","inventoryActions","v4AvatarPreview")
 

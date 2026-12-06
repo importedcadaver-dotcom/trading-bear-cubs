@@ -52,6 +52,112 @@
 <div id="toast" role="status" aria-live="polite"></div>
 <div id="modalBackdrop" class="modalBackdrop" role="presentation"><div class="modal" id="modal" role="dialog" aria-modal="true" aria-labelledby="modalTitle"><h2 id="modalTitle"></h2><div id="modalBody"></div><div id="modalBtns" class="modalBtns"></div></div></div>
 <script>
+/* Inlined from src/lib/woodland-economy.mjs. */
+const SharedWoodlandEconomy=(function(){
+/* Daily household economy. No DOM, timers, randomness, or hidden currency grants. */
+const householdPlans = {
+  fern: [ ['leaf',2,'line a little keepsake pouch'], ['ribbon',1,'tie her keepsake pouch'], ['berry',2,'pack a picnic for her littermates'] ],
+  pebble: [ ['stick',2,'carve a lucky fish for his hollow'], ['freshfish',1,'bring supper home'], ['leaf',2,'line his treasure hiding place'] ],
+  juniper: [ ['stick',2,'repair her miniature bridge'], ['wood',1,'strengthen the bridge'], ['rope',1,'tie a new railing'] ],
+  waffle: [ ['berry',2,'share snacks at the playground'], ['stick',1,'make a pretend fishing pole'] ],
+  sprout: [ ['acorn',2,'make hats for her beetle village'], ['leaf',2,'roof the beetle houses'] ],
+  moss: [ ['wood',1,'repair his sales table'], ['berry',2,'feed his visitors'] ],
+};
+const goods = {berry:1,stick:1,leaf:1,acorn:1,wood:2,freshfish:2,rope:2,ribbon:2};
+const record=x=>x!==null&&typeof x==='object'&&!Array.isArray(x);
+const qty=(inv,id)=>inv[id]||0;
+const adjust=(inv,id,n)=>{inv[id]=qty(inv,id)+n;if(!inv[id])delete inv[id];};
+function note(s,text){s.economy.entries.unshift({day:s.day,text});s.economy.entries=s.economy.entries.slice(0,60);}
+function request(s,n,index){const p=householdPlans[n.id][index%householdPlans[n.id].length];return {key:n.id+':'+index,npc:n.id,index,item:p[0],amount:p[1],purpose:p[2],created:s.day,status:'open'};}
+function ensureEconomy(s){
+  if(![s.honey,...s.npcs.map(n=>n.honey)].every(n=>Number.isSafeInteger(n)&&n>=0&&n<=100000000))throw Error('Invalid honey balance.');
+  if(!s.economy)s.economy={version:1,day:s.day,requests:{},projects:{},entries:[],harvest:{},sales:0};
+  const e=s.economy;
+  if(!record(e)||e.version!==1||!Number.isSafeInteger(e.day)||e.day<1||e.day>s.day||!record(e.requests)||!record(e.projects)||!Array.isArray(e.entries)||!record(e.harvest)||!Number.isSafeInteger(e.sales)||e.sales<0)throw Error('Invalid woodland economy save.');
+  if(e.entries.length>60||e.entries.some(x=>!x||!Number.isSafeInteger(x.day)||x.day<1||x.day>s.day||typeof x.text!=='string'||x.text.length>500))throw Error('Invalid woodland news.');
+  if(Object.values(e.harvest).some(day=>!Number.isSafeInteger(day)||day<1||day>s.day))throw Error('Invalid gathering day.');
+  for(const n of s.npcs){
+    if(!householdPlans[n.id])continue;
+    if(e.requests[n.id]===undefined)e.requests[n.id]=request(s,n,0);
+    const r=e.requests[n.id];if(!record(r))throw Error('Invalid household request.');
+    const p=householdPlans[n.id][r.index%householdPlans[n.id].length];
+    if(!Number.isSafeInteger(r.index)||r.index<0||r.index>1000000||!p||r.key!==n.id+':'+r.index||r.npc!==n.id||r.item!==p[0]||r.amount!==p[1]||!['open','delivered','used'].includes(r.status)||!Number.isSafeInteger(r.created)||r.created<1||r.created>s.day)throw Error('Invalid household request.');
+    r.purpose=p[2];
+    if(r.status!=='open'&&(!Number.isSafeInteger(r.delivered)||r.delivered>s.day))throw Error('Invalid delivery day.');
+    if(e.projects[n.id]!==undefined&&(!Number.isSafeInteger(e.projects[n.id])||e.projects[n.id]<0))throw Error('Invalid household project.');
+  }
+  return e;
+}
+function marketPrice(s,id){
+  if(!goods[id])return null;
+  const supply=s.npcs.reduce((a,n)=>a+qty(n.inv,id),qty(s.inv,id));
+  const demand=Object.values(s.economy.requests).filter(r=>r.item===id&&r.status==='open').reduce((a,r)=>a+r.amount,0);
+  return Math.max(1,Math.min(3,goods[id]+(demand> supply?1:0)-(supply> demand+5?1:0)));
+}
+function demandBonus(s,n,id){const r=s.economy?.requests[n.id];return r?.status==='open'&&r.item===id?4:0;}
+function requestQuote(s,n){
+  const r=s.economy.requests[n.id];if(!r||r.status!=='open')return null;
+  const honey=Math.min(n.honey||0,marketPrice(s,r.item)*r.amount);
+  if(honey>0)return {key:r.key,item:r.item,amount:r.amount,honey,barter:null};
+  const barter=Object.keys(n.inv).sort().find(id=>qty(n.inv,id)>0&&id!==r.item&&id!==n.love&&id!==n.sentimental&&!n.reservedInv?.[id]&&goods[id]);
+  return barter?{key:r.key,item:r.item,amount:r.amount,honey:0,barter}:null;
+}
+function settleRequest(s,n,accepted,{near=false,capacity=24}={}){
+  if(s.dead||!near||n.location!==s.location||n.travelPlan||n.meetPlan)return false;
+  const current=requestQuote(s,n);
+  if(!current||JSON.stringify(current)!==JSON.stringify(accepted))return false;
+  const r=s.economy.requests[n.id];
+  if(qty(s.inv,r.item)<r.amount||n.reservedInv?.[r.item]||Object.values(s.inv).reduce((a,b)=>a+b,0)-r.amount+(current.barter?1:0)>capacity)return false;
+  if(current.honey>(n.honey||0)||current.barter&&(qty(n.inv,current.barter)<1||n.reservedInv?.[current.barter]))return false;
+  adjust(s.inv,r.item,-r.amount);adjust(n.inv,r.item,r.amount);
+  n.honey-=current.honey;s.honey+=current.honey;
+  if(current.barter){adjust(n.inv,current.barter,-1);adjust(s.inv,current.barter,1);}
+  n.reservedInv[r.item]=(n.reservedInv[r.item]||0)+r.amount;
+  r.status='delivered';r.delivered=s.day;r.fromPlayer=true;s.economy.sales++;n.rel=Math.min(10,(n.rel||0)+1);
+  note(s,n.name+' received '+r.amount+' '+r.item+' to '+r.purpose+'. Payment: '+(current.barter?current.barter:current.honey+' honey')+'.');
+  return true;
+}
+function purchaseQuote(s,n,id){
+  const price=marketPrice(s,id);
+  if(price===null||qty(n.inv,id)<1||n.reservedInv?.[id]||id===n.love||id===n.sentimental)return null;
+  return {npc:n.id,item:id,honey:price+1};
+}
+function settlePurchase(s,n,accepted,{near=false,capacity=24}={}){
+  if(!accepted||s.dead||!near||n.location!==s.location||n.travelPlan||n.meetPlan)return false;
+  const current=purchaseQuote(s,n,accepted.item);
+  if(!current||JSON.stringify(current)!==JSON.stringify(accepted)||s.honey<current.honey||Object.values(s.inv).reduce((a,b)=>a+b,0)>=capacity)return false;
+  adjust(n.inv,current.item,-1);adjust(s.inv,current.item,1);s.honey-=current.honey;n.honey+=current.honey;
+  note(s,'You bought '+current.item+' from '+n.name+' for '+current.honey+' honey. Their next request can use that payment.');return true;
+}
+function advanceEconomy(s){
+  const e=ensureEconomy(s);if(e.day===s.day)return [];
+  const outcomes=[];
+  for(const n of s.npcs){
+    const r=e.requests[n.id];if(!r)continue;
+    if(r.status==='open'&&qty(n.inv,r.item)>=r.amount&&!n.reservedInv?.[r.item]){
+      n.reservedInv[r.item]=r.amount;r.status='delivered';r.delivered=s.day-1;r.fromPlayer=false;
+    }
+    if(r.status==='delivered'&&r.delivered<s.day&&qty(n.inv,r.item)>=r.amount&&n.reservedInv?.[r.item]===r.amount){
+      delete n.reservedInv[r.item];
+      adjust(n.inv,r.item,-r.amount);r.status='used';r.used=s.day;
+      e.projects[n.id]=(e.projects[n.id]||0)+1;
+      const text=n.name+' used '+(r.fromPlayer?'your ':'their own ')+r.item+' to '+r.purpose+'.';outcomes.push(text);note(s,text);
+      n.memory=Array.isArray(n.memory)?n.memory:[];n.memory.unshift('D'+s.day+': '+text);n.memory=n.memory.slice(0,16);
+    }
+    if(r.status==='used')e.requests[n.id]=request(s,n,r.index+1);
+  }
+  e.day=s.day;return outcomes;
+}
+function harvestForCub(s,n){
+  const e=s.economy;if(!e||n.travelPlan||n.meetPlan||e.harvest[n.id]===s.day)return null;
+  const id=n.location==='woods'?(n.id==='juniper'?'stick':'leaf'):n.location==='river'?'freshfish':null;
+  if(!id||qty(n.inv,id)>=3||Object.values(n.inv).reduce((a,b)=>a+b,0)>=16)return null;
+  adjust(n.inv,id,1);e.harvest[n.id]=s.day;note(s,n.name+' gathered one '+id+' at '+n.location+'.');return id;
+}
+
+return {householdPlans,ensureEconomy,marketPrice,demandBonus,requestQuote,settleRequest,purchaseQuote,settlePurchase,advanceEconomy,harvestForCub};
+})();
+
 /* Inlined from src/lib/barter-rules.mjs. */
 const SharedBarterRules=(function(){
 // Pure utilities for the staged extraction of the legacy inline game.
@@ -596,7 +702,7 @@ function entry(n){
  if(policy==='free'||(policy==='friends'&&(n.rel>=2||n.sibling===state.chosen))){state.passes[n.id]=state.day;return true;}
  if(policy==='friends'){state.denials++;n.rel=clamp(n.rel-1,-6,10);log(`${n.name} can't use your stalls: friends-only policy. ${n.name} went elsewhere.`);return false;}
  const choices=policy==='berry'?['berry','acorn']:['shell','button','stone','feather','ribbon'];
- const id=choices.find(id=>quantity(n.inv,id)>0);
+ const id=choices.find(id=>quantity(n.inv,id)>0&&!n.reservedInv?.[id]);
  if(!id||count(state.inv)>=capacity()){
    state.denials++; if(rng()<.3)n.rel=clamp(n.rel-1,-6,10);
    log(`${n.name} couldn't pay your ${policy==='berry'?'snack fee':'treasure fee'} and went to trade by the trail.`);return false;
@@ -627,10 +733,16 @@ function progressPhase(){
  state.phaseActs=0;
  if(state.phase<3){state.phase++;const n=phaseNames[state.phase];log(`${n[0]+n.slice(1).toLowerCase()} arrives. Cub schedules and opportunities change.`);
    if(state.phase===3)checkMother();}
- else bedtime();
+ else{
+   // The current game ends a day at the nest. Nighttime care must not silently
+   // roll into morning and then let the player's Sleep advance another day.
+   if(state.location!=='den')v5Sleep();
+   else notify('It is bedtime. Finish caring for yourself, then curl up in your nest.');
+ }
 }
 function bedtime(){
  state.nights++;state.day++;state.phase=0;state.phaseActs=0;state.foraged=0;state.gossip=0;state.visits++;
+ advanceHouseholds();
  const rain=state.weather==='rainy';
  for(const id of Object.keys(state.pool))state.pool[id]=Math.min({grove:9,stream:7,logs:8,trail:4}[id],state.pool[id]+(rain?2:1)+(rng()<.35?1:0)+(id==='stream'&&state.upgrades.includes('bridge')?1:0));
  state.zoneTrips={grove:0,stream:0,logs:0,trail:0};state.passes={};state.dailyDeals={};state.troughDrinks=0;
@@ -706,7 +818,7 @@ itemVal=function(n,id){
  if(state.event==='Toy parade'&&['mouse','fish','ball'].includes(id))v+=3;
  if(state.event==='Rain clouds'&&['stick','ribbon','wood'].includes(id))v+=3;
  if(state.event==='Blue moon'&&['stone','feather','quartz'].includes(id))v+=3;
- return Math.max(1,v);
+ return Math.max(1,v+SharedWoodlandEconomy.demandBonus(state,n,id));
 };
 // The player must own rights to their own stall; solo trades are possible, but at the clearing fee applies to visitors.
 function settlePostBarter(){
@@ -1034,6 +1146,7 @@ function scheduleV3(){
    if(n.id==='waffle')desired=ph===3?'playground':ph<=1?'post':'playground';
    if(n.id==='sprout')desired=ph===3?'playground':ph===1&&day%2===0?'post':'playground';
    if(n.id==='juniper')desired=ph===3?'woods':ph===1&&day%9===0?'trail':ph===1&&day%2===0?'post':'woods';
+   if((ph===1||ph===2)&&(day+NPCS.findIndex(c=>c.id===n.id))%3===ph-1&&state.economy?.requests[n.id]?.status==='open')desired='post';
    if(phase()!==3&&v54MouseVisitsPost(n.id))desired='post';
    // First-time tutorial must not become impossible because a required cub left.
    // The eight approved steps stay unchanged; only NPC availability is guided.
@@ -1306,6 +1419,7 @@ function v512ImportSave(data){
     sanitize();
     if(!save())throw Error('Browser storage rejected the new save.');
     if(tradeSession)v5ClosePanel();
+    closeModal();dialogueBubble=null;
     cancelWalkTarget(false);
     clearCubChoices();
     offered={};wanted={};paused=v4MenuIsOpen||v4CreatorIsOpen;
@@ -1602,7 +1716,7 @@ const v4ExistingApi=window.LittleTradingPost;window.LittleTradingPost={...v4Exis
 
 /* THE LITTLE TRADING POST v5 — Living World & Playfeel overhaul.
    Source-level extension of the original v4 single-file simulation. */
-const V5_VERSION='5.2.3';
+const V5_VERSION='5.3.0';
 const v5OriginalZip='the-little-trading-post-v4-site(2).zip';
 const v5Style=document.createElement('style');v5Style.id='v5-theme';v5Style.textContent=`
 :root{--pine:#193f32;--deep:#102c26;--cream:#fff7e3;--honey:#e6b763;--berry:#a95760}
@@ -1637,6 +1751,7 @@ function v5Ensure(s){if(!s)return s;
  if(!s.v5){s.v5=5;s.honey=s.characterMade?Math.max(0,Math.floor(s.money||0)):0;s.storyFlags=s.storyFlags||{};s.v5Quests={};s.v5Events=[];s.v5Builds=[];s.v5Knowledge={};s.v5NPCMoves=[];s.v5DrugHistory={};s.v5ContrabandLog=[];s.v5Claims={};s.v5Buildup=0;s.v5Bedtime=false;}
  s.playerDependency=s.playerDependency||{nic:0,cannabis:0,alcohol:0,stimulant:0,opioid:0};s.playerCravings=s.playerCravings||{};s.treasureHistory=s.treasureHistory||{};s.honey=Math.max(0,Math.floor(s.honey||0));s.trader=s.trader||{stock:{},met:false};s.trader.honey=Math.max(0,Math.floor(s.trader.honey??22));s.trader.stock=s.trader.stock||{};
  s.npcs.forEach(n=>{n.dependency=n.dependency||{nic:0,cannabis:0,alcohol:0,stimulant:0,opioid:0};n.cravings=n.cravings||{};n.honey=Math.max(0,Math.floor(n.honey??(n.id==='moss'?3:1)));n.sentimental=n.sentimental||n.love;n.sobriety=n.sobriety||0;n.knowledge=n.knowledge||{};n.lastUseDay=n.lastUseDay??-999;n.recovery=n.recovery||0;});
+ SharedWoodlandEconomy.ensureEconomy(s);
  return s;}
 origin.post=[316,373];
 function v5ShowMenu(){if(typeof v5PendingBuild!=='undefined'&&v5PendingBuild)v5CancelBuild();v4MenuIsOpen=true;v4CreatorIsOpen=false;paused=true;document.body.classList.remove('v5-panel-open');v4Screen.classList.add('open');v4Screen.innerHTML=`<div class="v5-title"><canvas class="v5-titleCanvas" id="v5TitleCanvas" width="1000" height="620"></canvas><div class="v5-title-shade"></div><section class="v5-title-core"><div class="v5-micro">✦ LITTLE PAWS. BIG BUSINESS. ✦</div><h1>THE LITTLE<br>TRADING POST</h1><p class="tagline">A LITTLE BEAR. A VERY BIG BUSINESS.</p><div class="v5-primary-menu"><button id="v5New">NEW GAME</button><button id="v5Continue" ${!state.characterMade?'disabled':''}>CONTINUE</button><button id="v5Load">LOAD A SAVE</button></div><div class="v5-secondary-menu"><button id="v5Help">How to play</button><button id="v5Settings">Settings</button><button id="v5Credits">Credits</button><button id="v5Close">${state.characterMade?'Return to game':'Close menu'}</button></div><div class="v5-micro">Offline · Saves in this browser · Version ${V5_VERSION}</div></section></div>`;v5DrawTitle();$('v5New').onclick=v5ShowCreator;$('v5Continue').onclick=v4Continue;$('v5Load').onclick=()=>{v4CloseScreens();devAction('import')};$('v5Help').onclick=v4HowTo;$('v5Settings').onclick=v4MenuSettings;$('v5Credits').onclick=v4Credits;$('v5Close').onclick=()=>{if(!state.characterMade)return v5ShowCreator();v4Continue();};}
@@ -1749,7 +1864,7 @@ function settlePersonalBarter(){const n=npc();
    }
  }if(state.trades===before){const reason=v5Reason(n);tradeResult(`${n.name}: ${reason}`,false);log(`Negotiation refusal explained: ${reason}`);}else if(id){n.memory.unshift(`D${state.day}: Received ${items[id].name} from ${v4Name()}.`);state.mama.suspicion=clamp(state.mama.suspicion+5);log('Contraband trade is a potential family and legal concern.');}save();render();};
 // Panda trader uses conserved honey, not coins, and is physically present only on the trail.
-function v5TraderPrice(id,kind){const raw=base[id]||8;return kind==='buy'?Math.max(3,Math.ceil(raw/7)+3):Math.max(1,Math.ceil(raw/12));}
+function v5TraderPrice(id,kind){const raw=base[id]||8,market=SharedWoodlandEconomy.marketPrice(state,id);if(market!==null)return kind==='buy'?market+1:market;return kind==='buy'?Math.max(3,Math.ceil(raw/7)+3):Math.max(1,Math.ceil(raw/12));}
 function v5ShowTrader(){if(!v4TraderHere())return notify('The panda is away. Look for a rumor about his next visit.');state.trader.met=true;const stock=Object.keys(state.trader.stock).filter(k=>state.trader.stock[k]>0),sellable=Object.keys(state.inv).filter(k=>quantity(state.inv,k)>0&&items[k]);openModal('THE WANDERING PANDA · SECRET DEALS',`<p><b>An adult giant panda</b> leans against a roadside crate. “Little traders always want strange things. My prices are in honey.”</p><p>🍯 <b>Your honey: ${state.honey}</b> · Panda's honey: ${state.trader.honey}</p><p class="v5DealReason">The goods are dangerous and prohibited for cubs in the bear world. The panda has finite honey and stock; witnesses can report this meeting to adults.</p><h3>BUY FROM PANDA</h3><div class="v4OptionStack">${stock.map(id=>`<button class="v5Choice" data-v5buy="${id}">${h(items[id].name)} · ${v5TraderPrice(id,'buy')} honey · available ${state.trader.stock[id]}</button>`).join('')||'<p>Sold out today.</p>'}</div><h3>SELL TO PANDA</h3><div class="v4OptionStack">${sellable.map(id=>`<button class="v5Choice" data-v5sell="${id}">${h(items[id].name)} · receive ${v5TraderPrice(id,'sell')} honey · owned ${state.inv[id]}</button>`).join('')||'<p>Nothing to sell.</p>'}</div>`,[{text:'LEAVE THE PANDA',action:closeModal}]);document.querySelectorAll('[data-v5buy]').forEach(b=>b.onclick=()=>v5PandaDeal('buy',b.dataset.v5buy));document.querySelectorAll('[data-v5sell]').forEach(b=>b.onclick=()=>v5PandaDeal('sell',b.dataset.v5sell));}
 function v5PandaDeal(kind,id){if(!v4TraderHere())return notify('The trader left.');if(!items[id])return;const cost=v5TraderPrice(id,kind);if(kind==='buy'){if(state.honey<cost||!quantity(state.trader.stock,id))return notify('Insufficient honey or sold-out stock.');if(count(state.inv)>=capacity())return notify('Backpack full.');state.honey-=cost;state.trader.honey+=cost;add(state.trader.stock,id,-1);add(state.inv,id,1);log(`You exchanged ${cost} honey for ${items[id].name} from the panda. Dangerous contraband is illegal for cubs.`);}
  else{if(quantity(state.inv,id)<1||state.trader.honey<cost)return notify('The item is unavailable or the panda is short of honey.');add(state.inv,id,-1);add(state.trader.stock,id,1);state.trader.honey-=cost;state.honey+=cost;log(`You sold ${items[id].name} for ${cost} portions of honey. Your inventory and his inventory changed.`);}
@@ -1762,8 +1877,10 @@ function v5DrawNewborn(c,x,y,scale=1){c.save();c.translate(x,y);c.scale(scale,sc
 function v5Sleep(){if(state.dead)return;if(state.location!=='den'){if(phase()===3){state.mama.memories.unshift(`D${state.day}: Collected ${v4Name()} after curfew and took the cub home.`);state.mama.trust=clamp(state.mama.trust-2);log(`Mama found ${v4Name()} away after curfew and carried the cub home. The post is closed for the night.`);travel('den',true);setPose('carry',1800);v5WorldEffect('MAMA!');return notify('Mama brought you back to the den. Walk to your nest to sleep.');}return notify("Your sleeping nest is at Mama's Den. Use the map and return home.");}
  const nest=WORLD.den.objects.find(o=>o[3]==='nest');if(Math.hypot(state.playerPos[0]-nest[1],state.playerPos[1]-nest[2])>115)return notify('Walk to your soft sleeping nest before bedtime.');openModal('BEDTIME IN THE FAMILY DEN',`<p>${h(v4Name())} climbs into the mossy nest. Fern and Pebble settle nearby; Mama checks that her cubs are warm.</p><p>Sleeping advances to the next morning, restores energy, consumes food and water, and allows the other cubs to live their own day.</p>`,[{text:'CURL UP AND SLEEP',action:()=>{closeModal();if(offerBedtimeAdventure())return;setPose('sleep',2400);log(`${v4Name()} curled up next to Fern and Pebble as Mama watched over them.`);state.v5Bedtime=true;state.phase=3;bedtime();state.location='den';state.playerPos=origin.den.slice();state.v5Bedtime=false;state.mama.memories.unshift(`D${state.day}: The litter slept safely together.`);state.mama.trust=clamp(state.mama.trust+1);v5NPCDependenceSim();save();render();notify('☀ A new morning. Your family is waking up.');}},{text:'STAY UP',secondary:true,action:closeModal}]);}
 const v5OldInteractObj=interactObject;interactObject=function(action,spot){if(action==='nest')return v5Sleep();if(action==='notice')return v5ShowNotice();if(action==='gate')return v5MarketGate();if(action==='stall'){v5OpenPanel('craft');return notify('Choose something to build. Then place it in your clearing.');}if(action==='rival')return v5RivalConflict();const before=state?.totalFound||0;const r=v5OldInteractObj(action,spot);if(['grove','logs','trail','food','drink','gather','play'].includes(action)){v5WorldEffect(action==='food'?'♥':action==='drink'?'💧':'+');if((state.totalFound||0)>before)setPose('carry',1400);}return r;};
-function v5ShowNotice(){if(state.location!=='post'&&state.location!=='rival')return notify('The notice board is at the market.');const quests=state.v5Quests;const eligible=state.npcs.filter(n=>n.location==='post'||n.location==='rival');if(!quests[`d${state.day}`]){const n=eligible[0]||state.npcs[state.day%state.npcs.length];const id=n.love||'fish';quests[`d${state.day}`]={id,npc:n.id,done:false,accepted:false};}const q=quests[`d${state.day}`],npcq=state.npcs.find(n=>n.id===q.npc);
- openModal('WHISPERWOOD NOTICE BOARD',`<p>Notes are left by real cubs with real wishes. The board also tracks rumors and market opportunities.</p><div class="v5DealReason"><b>Today's request — ${h(npcq.name)}</b><p>“I really want ${h(items[q.id].name)}. Bring it to me if you can!”</p><p>${q.done?'COMPLETED':q.accepted?'ACCEPTED — meet the cub and deliver':'Not yet accepted'}</p></div><p><b>Rumors:</b> ${h(state.event)} · Panda often passes the Human Trail every third forest day. Your own stall rules affect visiting traders.</p><p>Rumor about your family: ${h(state.mama.memories?.[0]||'Mama is watching her cubs.')}</p><button class="v5Choice" id="v5AcceptQuest" ${q.done?'disabled':''}>${q.accepted?'DELIVER THE ITEM':'ACCEPT THIS REQUEST'}</button>`,[{text:'CLOSE',action:closeModal}]);$('v5AcceptQuest').onclick=()=>{if(!q.accepted){q.accepted=true;log(`Accepted ${npcq.name}'s request for ${items[q.id].name}.`);closeModal();notify('Quest accepted. Find the item and meet the cub.');return;}if(npcq.location!==state.location)return notify(`${npcq.name} isn't here. Visit the cub in person.`);if(quantity(state.inv,q.id)<1)return notify('You do not have the requested item.');add(state.inv,q.id,-1);add(npcq.inv,q.id,1);q.done=true;npcq.rel=clamp(npcq.rel+2,-6,10);state.rep+=2;log(`Delivered ${items[q.id].name} to ${npcq.name}. The cub kept the item and thanked you.`);closeModal();render();save();};}
+function v5ShowNotice(){
+ if(!['post','rival'].includes(state.location)||!v5Within(state.location==='rival'?566:338,state.location==='rival'?214:145,160))return notify('Walk closer to the Notice Board first.');
+ return showEconomyPlans();
+}
 function v5MarketGate(){if(state.location!=='post')return notify('You must be at YOUR own market gate.');openModal('YOUR MARKET GATE',`<p>These are your facilities. Cubs may trade elsewhere freely, but using your stall requires your rules.</p><p><b>Current policy:</b> ${h(state.policy||'free')} · Total fees collected: ${state.fees||0} · Visitors denied: ${state.denials||0}</p><div class="v4OptionStack"><button class="v5Choice" data-v5policy="free">Open access for everyone</button><button class="v5Choice" data-v5policy="berry">Charge a berry or acorn</button><button class="v5Choice" data-v5policy="treasure">Charge a little treasure</button><button class="v5Choice" data-v5policy="friends">Friends and littermates only</button></div>`,[{text:'CLOSE',action:closeModal}]);document.querySelectorAll('[data-v5policy]').forEach(b=>b.onclick=()=>{const policy=b.dataset.v5policy;closeModal();switchPolicy(policy);});}
 function v5RivalConflict(){if(state.location!=='rival')return notify('The rival stall is somewhere else.');const relatives=state.npcs.filter(n=>['fern','pebble'].includes(n.id)&&n.location==='rival');openModal('THE RIVAL MARKET',`<p>Moss has set up a stall. He isn't using your facilities, and other cubs are free to trade with him.</p><p>${relatives.length?`${relatives.map(n=>h(n.name)).join(' and ')} came here. As their littermate, you may feel betrayed.`:'No littermate is here currently.'}</p><div class="v4OptionStack"><button class="v5Choice" id="v5RivalGossip">Ask why cubs like Moss's stall</button><button class="v5Choice" id="v5RivalUpset">Complain to your littermates</button><button class="v5Choice" id="v5RivalSabotage">Pull down his advertisement (sabotage; witnesses may report)</button></div>`,[{text:'LEAVE',action:closeModal}]);$('v5RivalGossip').onclick=()=>{log('Moss says: “I let cubs trade without paying for your fancy benches.”');closeModal();notify('Moss competes on access fees and friendship.');};$('v5RivalUpset').onclick=()=>{if(!relatives.length)return notify('Neither of your littermates is here to confront.');const n=relatives[0];n.rel=clamp(n.rel-1,-6,10);n.memory.unshift(`D${state.day}: My littermate was angry that I visited Moss.`);log(`${v4Name()} argued with ${n.name} over visiting the rival post. The sibling felt hurt.`);closeModal();render();};$('v5RivalSabotage').onclick=()=>{state.rivalPressure=clamp((state.rivalPressure||0)+5);state.mama.suspicion=clamp(state.mama.suspicion+10);log(`${v4Name()} damaged Moss's sign; a cub may tell Mama, and rivals may retaliate.`);setPose('sneak',1800);closeModal();v5WorldEffect('!');notify('Sabotage has consequences.');};}
 // Genuine construction placement: preview overlay is interactive and obstructs the previous canvas handler.
@@ -1831,7 +1948,7 @@ function settleNearbyBarter(){const n=npc();if(!v5NearCub(n))return notify(`Walk
 const v5TradePanelOriginal=v5ShowTrader;v5ShowTrader=function(){if(!v4TraderHere())return notify('The trader is away today.');if(!v5Within(592,308,140))return notify('Walk closer to the adult panda to speak with him.');return v5TradePanelOriginal();};
 const v5DealerTransaction=v5PandaDeal;v5PandaDeal=function(type,id){if(!v5Within(592,308,140))return notify('You need to stand next to the panda.');return v5DealerTransaction(type,id);};
 v4ShowTrader=v5ShowTrader;v4TraderDeal=v5PandaDeal;
-const v5OldNotice=v5ShowNotice;v5ShowNotice=function(){if(!v5Within(state.location==='rival'?566:338,state.location==='rival'?214:145,160))return notify('Walk closer to the Notice Board first.');return v5OldNotice();};
+// Notice-board range and household requests have one owner: v5ShowNotice.
 const v5OldMarketGate=v5MarketGate;v5MarketGate=function(){if(!v5Within(676,320,150))return notify('Walk to the Market Gate before changing entry rules.');return v5OldMarketGate();};
 const v5OldBuildMenu=buildCraft;buildCraft=function(recipe,isUpgrade){if(isUpgrade&&state.location!=='post')return notify('You need your own trading post to construct this.');return v5OldBuildMenu(recipe,isUpgrade);};
 // Mama can intervene based on evidence and observations; belongings remain conserved in a confiscated cache.
@@ -2330,6 +2447,7 @@ function v53NpcFrame(dT){
  for(const n of busy)n.activity='walk';
  advanceScheduledActors(dT);
  advanceIdleActors(dT);
+ state.npcs.forEach(updateEconomyCub);
  busy.forEach((n,i)=>{if(n.meetPlan)n.activity=previous[i];});
 };
 
@@ -2491,7 +2609,7 @@ v52HudCss.textContent=`
 .v52TouchBtn[data-direction="down"]{grid-column:2;grid-row:3}
 .v52TapButtons{display:flex;flex-direction:column;align-items:end;gap:8px;justify-content:end}
 .v52TapButtons button{font-size:14px;min-width:62px}
-@media(max-width:760px){#v52Touch{display:flex} .v51TutorialBeacon{right:10px;top:8px;left:auto;max-width:59%;font-size:10px}.v4Interact{bottom:164px!important;max-width:62%}}
+@media(max-width:760px){#v52Touch{display:flex;position:relative;inset:auto;order:4;padding:8px 14px;background:#254b3d} .v51TutorialBeacon{right:10px;top:8px;left:auto;max-width:59%;font-size:10px}.v4Interact{bottom:12px!important;max-width:62%}}
 @media(prefers-reduced-motion:reduce){#world,.worldFrame canvas{transition:none!important}}
 `;
 document.head.appendChild(v52HudCss);
@@ -2506,7 +2624,7 @@ v52Controls.innerHTML=`<div class="v52Pad" aria-label="Movement pad">
 <button class="v52TouchBtn" id="v52Interact" aria-label="Interact with nearest bear or object">E</button>
 <button class="v52TouchBtn" id="v52Map" aria-label="Open world map">MAP</button>
 </div>`;
-document.querySelector('.worldFrame').appendChild(v52Controls);
+document.querySelector('.worldFrame').after(v52Controls);
 const v52Arrows={up:'w',left:'a',down:'s',right:'d'};
 for(const b of v52Controls.querySelectorAll('[data-direction]')){
  const key=v52Arrows[b.dataset.direction];
@@ -2623,16 +2741,18 @@ function openModal(...args){
  if(!wasOpen)v522LastFocus=document.activeElement;
  mountModal(...args);
  const modal=$('modal');
+ modal.scrollTop=0;
  modal.setAttribute('aria-modal','true');
  modal.setAttribute('role','dialog');
  queueMicrotask(()=>{
   if(!$('modalBackdrop').classList.contains('open'))return;
   const first=modal.querySelector('input:not([type=hidden]),select,textarea,button:not([disabled])');
-  (first||modal).focus();
+  (first||modal).focus({preventScroll:true});
  });
 };
 function closeModal(){
  $('modalBackdrop').classList.remove('open','woodland-talk');
+ $('modalBackdrop').style.justifyContent='';$('modalBackdrop').style.alignItems='';
  if(v522LastFocus?.isConnected&&typeof v522LastFocus.focus==='function')v522LastFocus.focus();
  v522LastFocus=null;
 };
@@ -2659,6 +2779,155 @@ window.LittleTradingPost={...window.LittleTradingPost,
   if(!window.__LTP_TEST__||!Number.isInteger(step)||step<0||step>7)return false;
   state.tutorial={enabled:true,step,completed:false};render();save();return true;
  }};
+/* UI/simulation adapter for SharedWoodlandEconomy. Called explicitly by lifecycle,
+   conversations, schedule, world frame and rendering; never patches those entries. */
+const economyPlansButton=document.createElement('button');
+economyPlansButton.id='economyPlans';economyPlansButton.textContent='Today’s plans';
+economyPlansButton.onclick=()=>showEconomyPlans();$('v5Dock').append(economyPlansButton);
+const economyGatherButton=document.createElement('button');
+economyGatherButton.id='economyGather';economyGatherButton.textContent='Gather supplies';
+economyGatherButton.onclick=showSupplyGathering;$('v5Dock').append(economyGatherButton);
+
+function economyRequestText(n){
+ const r=state.economy.requests[n.id],q=SharedWoodlandEconomy.requestQuote(state,n);
+ if(r.status==='delivered')return n.name+' is keeping your '+items[r.item].name.toLowerCase()+' for tomorrow: '+r.purpose+'.';
+ return n.name+' wants '+r.amount+' '+items[r.item].name.toLowerCase()+' to '+r.purpose+'. '+
+  (q?(q.barter?'Offers one '+items[q.barter].name.toLowerCase(): 'Offers '+q.honey+' honey portion'+(q.honey===1?'':'s')):'Has no spare payment yet; you can pursue another customer.')+
+  ' · '+WORLD[n.location].short+(n.travelPlan?' (travelling)':'');
+}
+function showEconomyPlans(){
+ if(state.dead)return;
+ const e=state.economy;
+ openModal('THE WOODLAND DAY · '+state.day,
+  '<p>A small post runs on things cubs actually need. Deliveries stay reserved until the next morning, when you can see what they made possible.</p>'+
+  '<p><b>Your honey:</b> '+state.honey+' portions. Honeycomb in your bag is food; portions are money you can also eat.</p>'+
+  '<p><b>Local supply values:</b> '+['berry','stick','leaf','acorn','wood','freshfish'].map(id=>h(items[id].name)+' '+SharedWoodlandEconomy.marketPrice(state,id)).join(' · ')+'. Values rise when open requests exceed carried supply and ease when goods are abundant. Customers can only offer honey they own; buying their spare supplies funds later requests.</p>'+
+  '<div class="v4OptionStack">'+state.npcs.map(n=>'<div class="v5DealReason"><b>'+h(n.name)+'</b><p>'+h(economyRequestText(n))+'</p><small>'+h(n.location===state.location?'Meet them nearby and ask about their request.':'Check the map to meet them.')+'</small></div>').join('')+'</div>'+
+  '<p><b>Supply trips:</b> woodland berries / leaves / sticks / wood; riverside fish / clay / water. Walk to the source, then choose Gather supplies. Uses the same daily trips and recovering pools as treasure searches. The cart adds a trip; the shelf adds bag space; a canopy protects berries from rain.</p>'+
+  '<p><b>Recent woodland news</b></p>'+e.entries.slice(0,8).map(x=>'<p>Day '+x.day+' · '+h(x.text)+'</p>').join('')+
+  '<p>Help family, prepare stock, or follow a treasure clue. Requests remain pending; there is no penalty for taking another day.</p>',
+  [{text:'BACK TO MY DAY',action:closeModal}]);
+}
+function showEconomyRequest(n,accepted=null){
+ if(!prepareEconomyMeeting(n))return;
+ const r=state.economy.requests[n.id],q=SharedWoodlandEconomy.requestQuote(state,n);
+ openModal(n.name+' · A LITTLE PLAN','<p>'+h(economyRequestText(n))+'</p>'+
+  '<p>In your bag: '+quantity(state.inv,r.item)+' / '+r.amount+' '+h(items[r.item].name)+'.</p>'+
+  '<p>'+h(n.name)+' has '+n.honey+' honey portions available. An offer can be below the local value when a cub has little left. You can keep your goods or negotiate a different barter.</p>'+
+  (accepted?'<p><b>'+h(n.name)+' accepts:</b> '+r.amount+' '+h(items[r.item].name)+' for '+(accepted.barter?'one '+h(items[accepted.barter].name):accepted.honey+' honey portions')+'.<br><b>You:</b> awaiting confirmation.</p>':'<p>Ask for an offer, then decide. Nothing moves until you confirm.</p>'),
+  [...(q?[{text:accepted?'CONFIRM DELIVERY':'ASK FOR THIS OFFER',action:()=>{
+   if(!accepted)return showEconomyRequest(n,q);
+   if(!SharedWoodlandEconomy.settleRequest(state,n,accepted,{near:v5NearCub(n),capacity:capacity()})){
+    notify('The goods, payment or distance changed. No delivery was made.');return showEconomyRequest(n);
+   }
+   v51Flight(r.item,state.playerPos,n.worldPos,1000);setPose('carry',1200);
+   log(n.name+' received '+r.amount+' '+items[r.item].name+' to '+r.purpose+'.');
+   state.trades++;v4CompleteStep('trade');
+   say(n.id,'Thank you! Tomorrow I can '+r.purpose+'.');
+   recordDayAdventure('helping '+n.name+' '+r.purpose);save();closeModal();tick();render();
+  }}]:[]),{text:'KEEP MY SUPPLIES',secondary:true,action:closeModal}]);
+}
+function addEconomyConversation(n){
+ const host=$('modalBody').querySelector('.v4OptionStack');if(!host)return;
+ const r=state.economy.requests[n.id];if(!r)return;
+ const b=document.createElement('button');b.className='v5Choice';b.id='householdRequest';
+ b.textContent=r.status==='delivered'?'Ask about tomorrow’s plan':'Ask about today’s request';
+ b.onclick=()=>showEconomyRequest(n);host.append(b);
+ const shop=document.createElement('button');shop.className='v5Choice';shop.textContent='Buy useful supplies with honey';
+ shop.onclick=()=>showEconomyShop(n);host.append(shop);
+ const progress=state.economy.projects[n.id]||0;
+ if(progress){const p=document.createElement('p');p.textContent=n.name+' has completed '+progress+' household plan'+(progress===1?'':'s')+' with your help.';host.prepend(p);}
+ // Accepted requests from earlier saves keep a reachable delivery path. No new
+ // legacy quests are generated; their original one-time friendship/reputation remains.
+ for(const q of Object.values(state.v5Quests||{}).filter(q=>q?.accepted&&!q.done&&q.npc===n.id&&items[q.id])){
+  const old=document.createElement('button');old.className='v5Choice';old.textContent='Deliver earlier promise: '+items[q.id].name;
+  old.onclick=()=>{
+   if(q.done||state.dead||!v5NearCub(n)||n.travelPlan||quantity(state.inv,q.id)<1)return notify('Bring that item and meet this cub in person.');
+   add(state.inv,q.id,-1);add(n.inv,q.id,1);q.done=true;n.rel=clamp(n.rel+2,-6,10);state.rep+=2;
+   log('Kept an earlier promise to '+n.name+': '+items[q.id].name+'.');save();closeModal();render();
+  };host.append(old);
+ }
+}
+function showEconomyShop(n,accepted=null){
+ if(!prepareEconomyMeeting(n))return;
+ const stock=Object.keys(n.inv).map(id=>SharedWoodlandEconomy.purchaseQuote(state,n,id)).filter(Boolean);
+ openModal(n.name+' · SPARE SUPPLIES','<p>Your honey: '+state.honey+'. '+h(n.name)+' keeps sentimental and reserved goods. Supplies cost their local value plus one honey; your payment stays with this cub.</p>'+
+  (accepted?'<p><b>'+h(n.name)+' accepts:</b> one '+h(items[accepted.item].name)+' for '+accepted.honey+' honey.<br><b>You:</b> awaiting confirmation.</p>':'<p>Pick a supply to hear the exact offer. You can leave without buying.</p>'),
+  [...(accepted?[{text:'CONFIRM PURCHASE',action:()=>{
+   if(!SharedWoodlandEconomy.settlePurchase(state,n,accepted,{near:v5NearCub(n),capacity:capacity()})){notify('Stock, price, payment or distance changed. Nothing moved.');return showEconomyShop(n);}
+   state.trades++;v4CompleteStep('trade');
+   v51Flight(accepted.item,n.worldPos,state.playerPos,1000);log('Bought '+items[accepted.item].name+' from '+n.name+' for '+accepted.honey+' honey.');closeModal();tick();save();render();
+  }}]:stock.map(q=>({text:items[q.item].name+' · '+q.honey+' honey',action:()=>showEconomyShop(n,q)}))),{text:'LEAVE THE SUPPLIES',secondary:true,action:closeModal}]);
+}
+function prepareEconomyMeeting(n){
+ if(state.dead||!v5NearCub(n)||n.travelPlan){notify(n.name+' is travelling or out of reach. Let them arrive first.');return false;}
+ if(state.location==='post'&&(state.day<=state.closedUntil||!entry(n))){notify('The post is closed or this cub cannot use its current entry policy.');return false;}
+ if(n.meetPlan){const other=state.npcs.find(c=>c.id===n.meetPlan.partner);v54CancelMeeting(n,other,'interrupted to speak with you');}
+ return true;
+}
+function addEconomyMamaConversation(){
+ const host=$('modalBody').querySelector('.v4OptionStack');if(!host)return;
+ const water=document.createElement('button');water.id='familyWater';water.className='v5Choice';water.textContent='Drink clean water';
+ water.onclick=()=>{if(state.dead||state.location!=='den'||!v5Within(563,242,170))return notify('Meet Mama in the den first.');closeModal();mamaAction('water');};host.append(water);
+ const b=document.createElement('button');b.className='v5Choice';b.textContent='Talk about our little trading post';
+ b.onclick=()=>openModal('MAMA · WHAT YOU BROUGHT HOME','<p>'+h(state.economy.entries.find(x=>x.text.includes('received')||x.text.includes('used your'))?.text||'Your post can help the family. Ask Fern and Pebble what they need, or check Today’s plans before setting out.')+'</p><p>'+h(state.economy.projects.fern>=2?'Fern’s keepsake pouch is lined and tied now. She can keep her treasures together.':state.economy.projects.fern?'Fern lined her pouch with the leaves you brought. She is looking for a ribbon to finish it.':'Useful little things can make someone’s tomorrow better. You can keep a treasure for yourself, too.')+'</p>',[{text:'BACK TO THE DEN',action:closeModal}]);host.append(b);
+}
+function supplySource(){
+ const sources=state.location==='woods'?[[205,286,'grove',['berry','leaf']],[535,282,'logs',['stick','wood','acorn']]]:state.location==='river'?[[178,287,'stream',['freshfish','clay','water']]]:[];
+ return sources.find(p=>Math.hypot(state.playerPos[0]-p[0],state.playerPos[1]-p[1])<125);
+}
+function showSupplyGathering(){
+ const source=supplySource();if(!source||state.dead)return notify('Walk to the woodland bushes, fallen log, or riverside stones first.');
+ openModal('GATHER WHAT YOU NEED','<p>Choose a useful supply. Each trip finds one item and costs '+zones[source[2]].cost+' energy. '+state.pool[source[2]]+' finds remain at this source. Treasure exploration remains available by clicking the scenery.</p>',
+ [...source[3].map(id=>({text:'Gather '+items[id].name,action:()=>gatherEconomySupply(id,source[2])})),{text:'LEAVE IT GROWING',secondary:true,action:closeModal}]);
+}
+function gatherEconomySupply(id,zone){
+ const source=supplySource();
+ if(state.dead||!source||source[2]!==zone||!source[3].includes(id)||phase()===3||state.day<=state.closedUntil||state.foraged>=3+(state.upgrades.includes('cart')?1:0)||state.pool[zone]<=0||!canAct(zones[zone].cost)||count(state.inv)>=capacity())return notify('You cannot gather that now. Check daylight, energy, trips, and bag space.');
+ closeModal();state.foraged++;state.zoneTrips[zone]++;state.pool[zone]--;state.totalFound++;add(state.inv,id,1);
+ state.marketHistory[id]=(state.marketHistory[id]||0)+1;actionCost(zones[zone].cost);
+ v51Flight(id,[source[0],source[1]],state.playerPos,900);setPose('carry',1200);
+ log('You gathered '+items[id].name+' for your plans; '+state.pool[zone]+' finds remain.');
+ recordDayAdventure('a supply trip for '+items[id].name.toLowerCase());v4CompleteStep('gather');tick();render();
+}
+function advanceHouseholds(){
+ for(const text of SharedWoodlandEconomy.advanceEconomy(state)){
+  log(text);state.mama.memories.unshift('D'+state.day+': '+text);
+  if(text.includes('bring supper home')){state.needs.food=clamp(state.needs.food+8);log('Pebble shared his supper with the family. Breakfast starts with +8 food.');}
+ }
+}
+function updateEconomyCub(n){
+ const id=SharedWoodlandEconomy.harvestForCub(state,n);
+ if(id){log(n.name+' gathered '+items[id].name+' at '+WORLD[n.location].short+'.');
+  if(n.location===state.location){v51Flight(id,[n.worldPos[0]+25,n.worldPos[1]],n.worldPos,900);say(n.id,'One for my bag. Someone might need it.');}}
+}
+function renderEconomy(){
+ economyGatherButton.hidden=!['woods','river'].includes(state.location)||state.dead;
+ economyPlansButton.disabled=!!state.dead;
+}
+function placeWoodlandDialogue(n){
+ const backdrop=$('modalBackdrop'),rect=world.getBoundingClientRect();
+ const scale=Math.min(rect.width/768,rect.height/434);
+ const x=rect.left+(rect.width-768*scale)/2+n.worldPos[0]*scale;
+ const y=rect.top+(rect.height-434*scale)/2+n.worldPos[1]*scale;
+ backdrop.style.justifyContent=window.innerWidth<=760?'center':x<window.innerWidth/2?'flex-end':'flex-start';
+ backdrop.style.alignItems=window.innerWidth<=760&&y>window.innerHeight*.55?'flex-start':'flex-end';
+}
+function drawEconomyProjects(){
+ if(mapOpen)return;
+ const n=v5AtNPC(),r=n&&state.economy.requests[n.id];
+ if(r?.status==='open'&&!n.travelPlan&&!dialogueBubble&&!paused){
+  ctx.save();ctx.font='bold 12px Georgia';ctx.textAlign='center';
+  const text=n.name+' is looking for '+r.amount+' '+items[r.item].name.toLowerCase();
+  const width=ctx.measureText(text).width+20;ctx.fillStyle='#234636';ctx.fillRect(384-width/2,100,width,24);
+  ctx.fillStyle='#fff2c5';ctx.fillText(text,384,117);ctx.restore();
+ }
+ if(state.location==='den'&&state.economy.projects.fern){
+  rect(ctx,585,300,17,13,'#90724d');rect(ctx,588,298,11,3,'#c7be83');
+  if(state.economy.projects.fern>=2)rect(ctx,592,299,3,15,'#b95c64');
+ }
+ if(state.location==='pebble'&&state.economy.projects.pebble){rect(ctx,477,224,15,7,'#d4b074');rect(ctx,489,221,5,12,'#b58a56');}
+}
 /* In-world conversation choices and the day adventure. */
 const cubChoices=document.createElement('div');
 cubChoices.id='cubChoices';
@@ -2672,7 +2941,7 @@ dayStyle.textContent=`
  #cubChoices[hidden]{display:none}
  #cubChoices button{background:#fff1c9;border:2px solid #654a35;color:#3f3426;padding:6px 12px;box-shadow:2px 3px #493627;font: bold 15px Georgia,serif}
  #modalBackdrop.woodland-talk{align-items:end;background:#150e0824;padding:0 12px 24px}
- #modalBackdrop.woodland-talk #modal{background:#fff1cc;border:4px double #805630;max-width:650px;font:17px Georgia,serif;box-shadow:5px 6px #3d2a20}
+ #modalBackdrop.woodland-talk #modal{background:#fff1cc;border:4px double #805630;max-width:480px;max-height:68vh;overflow:auto;font:17px Georgia,serif;box-shadow:5px 6px #3d2a20}
  #modalBackdrop.woodland-talk #modalTitle{font-family:Georgia,serif;color:#573921}
  #modalBackdrop.woodland-talk .v4OptionStack{display:flex;flex-wrap:wrap;gap:6px}
  body.woodland-barter #tab-trade{background:#f4e7c4;border:2px solid #816242;padding:10px}
@@ -2685,6 +2954,7 @@ dayStyle.textContent=`
  #toast{top:auto;bottom:15px;border:1px solid #e1c58a;background:#223f35;font:15px Georgia,serif}
  body:has(#modalBackdrop.woodland-talk.open) #toast{bottom:auto;top:12px;max-width:min(340px,85vw)}
  #modalBackdrop.woodland-talk .v4OptionStack[hidden]{display:none}
+ @media(max-width:760px){#modalBackdrop.woodland-talk #modal{max-height:42vh;width:100%;font-size:15px}#modalBackdrop.woodland-talk #modalTitle{font-size:21px}}
 `;
 document.head.append(dayStyle);
 
@@ -2837,7 +3107,9 @@ const dayMamaConversation=v5MamaConversation;
 v5MamaConversation=function(){
  dayMamaConversation();
  if(!$('modalBackdrop').classList.contains('open'))return;
+ addEconomyMamaConversation();
  $('modalBackdrop').classList.add('woodland-talk');
+ placeWoodlandDialogue({worldPos:[563,242]});
  const adventure=state.dayAdventure;
  if(adventure?.day===state.day-1&&adventure.told==='mama'){
   const recall=document.createElement('button');
@@ -2857,8 +3129,10 @@ v5MamaConversation=function(){
 v5OpenConversation=function(n){
  dayOpenConversation(n);
  if(!$('modalBackdrop').classList.contains('open'))return;
+ addEconomyConversation(n);
  dialogueBubble=null;
  $('modalBackdrop').classList.add('woodland-talk');
+ placeWoodlandDialogue(n);
  document.querySelector('#modalBody .v5DealReason p')?.remove();
  if(n.mood==='UNWELL'&&n.lastUseDay===state.day){
   const words=$('modalBody').querySelector('.v5DealReason p');
@@ -3096,6 +3370,7 @@ function drawScene(){
  drawAmenityActivity();
  drawPhysicalEncounters();
  drawDayInteractions();
+ drawEconomyProjects();
 }
 
 function render(){
@@ -3106,6 +3381,7 @@ function render(){
  renderNearbyHelp();
  renderNeeds();
  renderSceneAccessibility();
+ renderEconomy();
 }
 
 $('v3Dev').onclick=()=>showDev();

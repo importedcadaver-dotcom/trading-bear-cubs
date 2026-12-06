@@ -56,6 +56,7 @@ function scheduleV3(){
    if(n.id==='waffle')desired=ph===3?'playground':ph<=1?'post':'playground';
    if(n.id==='sprout')desired=ph===3?'playground':ph===1&&day%2===0?'post':'playground';
    if(n.id==='juniper')desired=ph===3?'woods':ph===1&&day%9===0?'trail':ph===1&&day%2===0?'post':'woods';
+   if((ph===1||ph===2)&&(day+NPCS.findIndex(c=>c.id===n.id))%3===ph-1&&state.economy?.requests[n.id]?.status==='open')desired='post';
    if(phase()!==3&&v54MouseVisitsPost(n.id))desired='post';
    // First-time tutorial must not become impossible because a required cub left.
    // The eight approved steps stay unchanged; only NPC availability is guided.
@@ -328,6 +329,7 @@ function v512ImportSave(data){
     sanitize();
     if(!save())throw Error('Browser storage rejected the new save.');
     if(tradeSession)v5ClosePanel();
+    closeModal();dialogueBubble=null;
     cancelWalkTarget(false);
     clearCubChoices();
     offered={};wanted={};paused=v4MenuIsOpen||v4CreatorIsOpen;

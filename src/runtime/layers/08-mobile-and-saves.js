@@ -11,7 +11,7 @@ v52HudCss.textContent=`
 .v52TouchBtn[data-direction="down"]{grid-column:2;grid-row:3}
 .v52TapButtons{display:flex;flex-direction:column;align-items:end;gap:8px;justify-content:end}
 .v52TapButtons button{font-size:14px;min-width:62px}
-@media(max-width:760px){#v52Touch{display:flex} .v51TutorialBeacon{right:10px;top:8px;left:auto;max-width:59%;font-size:10px}.v4Interact{bottom:164px!important;max-width:62%}}
+@media(max-width:760px){#v52Touch{display:flex;position:relative;inset:auto;order:4;padding:8px 14px;background:#254b3d} .v51TutorialBeacon{right:10px;top:8px;left:auto;max-width:59%;font-size:10px}.v4Interact{bottom:12px!important;max-width:62%}}
 @media(prefers-reduced-motion:reduce){#world,.worldFrame canvas{transition:none!important}}
 `;
 document.head.appendChild(v52HudCss);
@@ -26,7 +26,7 @@ v52Controls.innerHTML=`<div class="v52Pad" aria-label="Movement pad">
 <button class="v52TouchBtn" id="v52Interact" aria-label="Interact with nearest bear or object">E</button>
 <button class="v52TouchBtn" id="v52Map" aria-label="Open world map">MAP</button>
 </div>`;
-document.querySelector('.worldFrame').appendChild(v52Controls);
+document.querySelector('.worldFrame').after(v52Controls);
 const v52Arrows={up:'w',left:'a',down:'s',right:'d'};
 for(const b of v52Controls.querySelectorAll('[data-direction]')){
  const key=v52Arrows[b.dataset.direction];
@@ -143,16 +143,18 @@ function openModal(...args){
  if(!wasOpen)v522LastFocus=document.activeElement;
  mountModal(...args);
  const modal=$('modal');
+ modal.scrollTop=0;
  modal.setAttribute('aria-modal','true');
  modal.setAttribute('role','dialog');
  queueMicrotask(()=>{
   if(!$('modalBackdrop').classList.contains('open'))return;
   const first=modal.querySelector('input:not([type=hidden]),select,textarea,button:not([disabled])');
-  (first||modal).focus();
+  (first||modal).focus({preventScroll:true});
  });
 };
 function closeModal(){
  $('modalBackdrop').classList.remove('open','woodland-talk');
+ $('modalBackdrop').style.justifyContent='';$('modalBackdrop').style.alignItems='';
  if(v522LastFocus?.isConnected&&typeof v522LastFocus.focus==='function')v522LastFocus.focus();
  v522LastFocus=null;
 };
