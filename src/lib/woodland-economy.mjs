@@ -15,7 +15,7 @@ function note(s,text){s.economy.entries.unshift({day:s.day,text});s.economy.entr
 function request(s,n,index){const p=householdPlans[n.id][index%householdPlans[n.id].length];return {key:n.id+':'+index,npc:n.id,index,item:p[0],amount:p[1],purpose:p[2],created:s.day,status:'open'};}
 export function ensureEconomy(s){
   if(![s.honey,...s.npcs.map(n=>n.honey)].every(n=>Number.isSafeInteger(n)&&n>=0&&n<=100000000))throw Error('Invalid honey balance.');
-  if(!s.economy)s.economy={version:1,day:s.day,requests:{},projects:{},entries:[],harvest:{},sales:0};
+  if(s.economy===undefined)s.economy={version:1,day:s.day,requests:{},projects:{},entries:[],harvest:{},sales:0};
   const e=s.economy;
   if(!record(e)||e.version!==1||!Number.isSafeInteger(e.day)||e.day<1||e.day>s.day||!record(e.requests)||!record(e.projects)||!Array.isArray(e.entries)||!record(e.harvest)||!Number.isSafeInteger(e.sales)||e.sales<0)throw Error('Invalid woodland economy save.');
   if(e.entries.length>60||e.entries.some(x=>!x||!Number.isSafeInteger(x.day)||x.day<1||x.day>s.day||typeof x.text!=='string'||x.text.length>500))throw Error('Invalid woodland news.');

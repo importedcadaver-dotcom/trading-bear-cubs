@@ -48,7 +48,7 @@ LF-normalized production input size grew from 335,250 bytes at #28 to approximat
 | --- | --- | --- |
 | 1 | Two leaves for Fern instead of spending the trips on rare searches | Lined pouch next morning; one honey |
 | 2 | Two sticks for Pebble | Lucky fish for his hollow; two honey total |
-| 3 | Two berries for Waffle rather than keeping those snacks | Playground snack plan used; three honey total |
+| 3 | One stick for Waffle, who had already found his snacks independently | Pretend fishing pole plan used; three honey total |
 | 4 | Gather sticks, craft two planks, sell one to Moss instead of building with it | Table repair; one plank retained; five honey total |
 | 5 | Read Juniper's changed request: she already repaired the bridge independently and now wants a plank | Strengthened bridge plan; six honey total |
 | 6 | Read Pebble's changed request for leaves; accept owned goods because he has no honey left | Lined his hiding place; honey stays six |
@@ -86,7 +86,7 @@ python tests/economy_branches.py --chrome
 python tests/economy_offline.py --chrome
 ```
 
-23 Vitest tests pass, including ten direct economy rules tests. Build parity, Vite build and state property checks pass. Npm audit reports zero vulnerabilities with network access. All listed existing browser suites passed after the economy/bedtime integration. Mobile/accessibility checks were repeated after moving the touch controls. Creator capture exercised 19 visual options with preview/live/portrait images after reload; three inspection sheets were visually reviewed at normal sizes. The existing playable-day suite also exercises every creator control, invalid names, Back and temperament.
+24 Vitest tests pass, including eleven direct economy rules tests. A present but corrupt economy is rejected rather than reset; historical saves with no economy field initialize normally. Build parity, Vite build and state property checks pass. Npm audit reports zero vulnerabilities with network access. All listed existing browser suites passed after the economy/bedtime integration. Mobile/accessibility checks were repeated after moving the touch controls. Creator capture exercised 19 visual options with preview/live/portrait images after reload; three inspection sheets were visually reviewed at normal sizes. The existing playable-day suite also exercises every creator control, invalid names, Back and temperament.
 
 Browser evidence is generated under `test-results/v51/economy-week`, `economy-branches`, `economy-offline` and `ribbon-mouse/creator-gallery`. PR gameplay CI uploads these as an artifact. The PR links its current run and reports final checks separately.
 
