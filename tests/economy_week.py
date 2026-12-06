@@ -8,8 +8,16 @@ OUT=ROOT/'test-results'/'v51'/'economy-week'
 OUT.mkdir(parents=True,exist_ok=True)
 
 def go_ground(page,x,y):
-    click_world(page,x,y)
-    page.wait_for_function('p => Math.hypot(...LittleTradingPost.getState().playerPos.map((v,i)=>v-p[i]))<22',arg=[x,y])
+    # These supply approaches follow the clear southern path. A fixed ground
+    # click may legitimately hit a roaming cub, so use ordinary movement keys.
+    for axis,target,positive,negative in [(1,y,'s','w'),(0,x,'d','a')]:
+        current=state(page)['playerPos'][axis]
+        if abs(current-target)<7:continue
+        key=positive if target>current else negative
+        page.keyboard.down(key)
+        try:
+            page.wait_for_function('(a)=>{const v=LittleTradingPost.getState().playerPos[a.axis];return a.increasing?v>=a.target-5:v<=a.target+5;}',arg={'axis':axis,'target':target,'increasing':target>current})
+        finally:page.keyboard.up(key)
 
 def gather(page,item,times=1):
     if item in ('berry','leaf'): location,point='woods',(225,367)
