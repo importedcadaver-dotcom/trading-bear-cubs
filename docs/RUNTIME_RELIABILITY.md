@@ -10,7 +10,7 @@ The package audit separately reported high-severity findings in development depe
 
 ## Sources and ownership
 
-The standalone generator lists every production input. A single HTML template and ten runtime files supply UI, wiring, and world behavior. Four inlined ES modules contain independently testable rules also imported directly by Vitest. Historical extracted snapshots and the playable v1–v5 archives are not inputs.
+The standalone generator lists every production input. The cleanup baseline used ten runtime files and four shared modules. V5.3 adds an explicitly called household adapter and a fifth, independently testable economy module; see [current economy ownership](CONNECTED_ECONOMY.md). Historical extracted snapshots and the playable v1–v5 archives are not inputs.
 
 | Responsibility | Current owner | Classification and change |
 | --- | --- | --- |

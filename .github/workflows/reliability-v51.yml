@@ -52,6 +52,11 @@ jobs:
         run: python tests/playable_day.py
       - name: Test tutorial accessibility and mobile target sizing
         run: python tests/accessibility_v522.py
+      - name: Replay seven connected days and alternate household economy
+        run: |
+          python tests/economy_week.py
+          python tests/economy_branches.py
+          python tests/economy_offline.py
       - name: Audit npm dependencies (high severity fails the required check)
         if: always()
         run: npm audit --audit-level=high

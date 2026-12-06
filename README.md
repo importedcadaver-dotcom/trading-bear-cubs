@@ -47,6 +47,8 @@ python scripts/build_standalone.py --check
 
 GitHub Actions checks that the generated HTML matches its source. The offline game and Vitest use the same barter, inventory, collision and migration rules. See the [runtime architecture and audit](docs/RUNTIME_RELIABILITY.md) for ownership and remaining compatibility paths.
 
+The [v5.3 connected economy guide](docs/CONNECTED_ECONOMY.md) describes household demand, honey payments, deliberate supply gathering, next-morning projects and the tested seven-day route. Open **Today’s plans** before setting out; ask a nearby cub about their request to hear and confirm an offer. The economy rules live in `src/lib/woodland-economy.mjs`; its UI/simulation adapter is `src/runtime/woodland-economy.js`, explicitly listed by the standalone generator.
+
 ## Development and automated QA
 
 The HTML needs no runtime dependencies. Optional development tools:
