@@ -1,5 +1,12 @@
 # Changelog
 
+## 5.3.0 — Connected woodland households
+- Persistent household demand, finite customer payments, useful-supply purchases, deliberate gathering and next-morning material use.
+- Family pouch/fish scenery, post discussion, local supply values and existing-upgrade guidance.
+- Replaced random daily notice quests; preserved earlier accepted promises through named-cub conversations.
+- Fixed silent night rollover during care, stale modal consent after import, reserved gate payments, dialogue placement and mobile controls covering cubs.
+- Seven-day Chrome replay, a separate family/treasure approach and focused economy regressions. See [scope, rules, replays and remaining limits](docs/CONNECTED_ECONOMY.md).
+
 ## 5.2.3 — Face-to-face cub encounters
 - New persisted in-world meetings: cubs approach each other before wrestling, playing, chatting, arguing, sharing or trading.
 - Social effects and item transfers apply only on completion; unfinished meetings cancel on relocation, without hidden reputation or inventory changes.

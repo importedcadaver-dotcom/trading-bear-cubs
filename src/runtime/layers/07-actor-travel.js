@@ -24,7 +24,8 @@ function v53TransitStep(n,dT){
      n.worldPos=[719,382];
      const delta={fern:-96,pebble:90,waffle:-95,juniper:95,sprout:-50,moss:135}[n.id]||0;
      const goal=origin[p.to]||[345,330];
-     p.waypoints=[[clamp(goal[0]+delta,70,690),clamp(goal[1],190,379)]];
+     const postSlots={fern:[315,365],waffle:[435,365],pebble:[555,365],juniper:[365,310],sprout:[490,310],moss:[610,310]};
+     p.waypoints=[p.to==='post'?postSlots[n.id].slice():[clamp(goal[0]+delta,70,690),clamp(goal[1],190,379)]];
      p.stage='arriving';
      n.worldTarget=p.waypoints[0].slice();
    }
@@ -51,7 +52,7 @@ function v53Amenity(n){
  if(o)return {kind:pref,target:[o[1],o[2]+26]};
  return null;
 }
-function v53NpcFrame(dT){
+function advanceScheduledActors(dT){
  if(!state?.npcs)return;
  for(const n of state.npcs){
    if(!n.worldPos||!WORLD[n.location])continue;
@@ -77,9 +78,8 @@ function v53NpcFrame(dT){
    }
  }
 }
-const v53PreviousDraw=drawScene;
-drawScene=function(){
- v53PreviousDraw();
+function drawAmenityActivity(){
+
  if(!state||mapOpen)return;
  for(const n of state.npcs){
    if(n.location!==state.location||n.travelPlan?.stage==='between')continue;
@@ -100,3 +100,32 @@ drawScene=function(){
 };
 
 
+
+let idleFrameBudget=0, idleFrameNumber=0;
+function advanceIdleActors(dt){
+ idleFrameBudget+=dt;
+ if(idleFrameBudget<.075)return;
+ idleFrameBudget-=.075;
+ const t=++idleFrameNumber;
+ for(const n of state.npcs){
+  if(n.location!==state.location||n.travelPlan||n.physicalIntent||n.meetPlan)continue;
+  const p=n.worldPos;
+  if(!p)continue;
+  const close=state.npcs.find(o=>o!==n&&o.location===n.location&&!o.travelPlan&&!o.meetPlan&&o.worldPos&&Math.hypot(p[0]-o.worldPos[0],p[1]-o.worldPos[1])<48);
+  if(close){
+   let dx=p[0]-close.worldPos[0],dy=p[1]-close.worldPos[1];
+   const length=Math.hypot(dx,dy);
+   if(length<.1){dx=state.npcs.indexOf(n)<state.npcs.indexOf(close)?-1:1;dy=0;}
+   else{dx/=length;dy/=length;}
+   const apart=[clamp(p[0]+dx*48,74,699),clamp(p[1]+dy*48,205,379)];
+   if(!SharedCollisionRules.isBlocked(n.location,...apart))n.worldTarget=apart;
+  }
+  const goal=n.worldTarget||p.slice();
+  if(Math.hypot(goal[0]-p[0],goal[1]-p[1])<4&&Math.sin(t/29+n.age)>.97){
+   n.worldTarget=[clamp(p[0]+Math.sin(t+n.age)*50,74,699),clamp(p[1]+Math.cos(t+n.age)*22,205,370)];
+  }
+  const next=[p[0]+(goal[0]-p[0])*.09,p[1]+(goal[1]-p[1])*.09];
+  if(!SharedCollisionRules.isBlocked(n.location,next[0],p[1]))p[0]=next[0];
+  if(!SharedCollisionRules.isBlocked(n.location,p[0],next[1]))p[1]=next[1];
+ }
+}
